@@ -1,27 +1,22 @@
-# 读取 PR 与检出源码
+# 固定评审版本与变更范围
+
+本文件提供受审版本、比较基线、源码位置与讨论背景的取证步骤。
 
 ## 读取 GitCode PR
 
-把目标仓的 `owner/name` 赋给 `repo`，把 PR 编号赋给 `number`。以下命令在同一个 Bash 会话中执行，使用环境中的 `GITCODE_API` 读取元数据。
+将链接中的目标仓 `owner/name` 和 PR 编号分别赋给 `repo`、`number`。只给编号时，目标仓用 `Ascend/torchtitan-ascend`。在外层 A5 工作区根目录运行以下命令。认证与 API 字段见 [GitCode API 事实卡](../../../../docs/a5/gitcode.md)。
 
 ```bash
 set -euo pipefail
-api="https://api.gitcode.com/api/v5/repos/$repo/pulls/$number"
-get_pr_json() {
-  curl --fail --silent --show-error --retry 2 \
-    --header "Authorization: Bearer ${GITCODE_API:?需要 GitCode API 凭据}" "$1"
-}
-pr=$(get_pr_json "$api")
+pr_cli="$PWD/scripts/gitcode_pr.py"
+pr=$(python3 "$pr_cli" --repo "$repo" --json show "$number")
 head_sha=$(jq -er '.head.sha | select(test("^[0-9a-f]{40}$"))' <<<"$pr")
 base_sha=$(jq -er '.base.sha | select(test("^[0-9a-f]{40}$"))' <<<"$pr")
 jq '{title,body,state,draft,html_url,source:.head.repo.full_name,branch:.head.ref}' <<<"$pr"
-for ((page=1; ; page++)); do
-  comments=$(get_pr_json "$api/comments?per_page=100&page=$page")
-  jq -e 'type == "array"' <<<"$comments" >/dev/null
-  jq -c '.[]' <<<"$comments"
-  if (( $(jq length <<<"$comments") < 100 )); then break; fi
-done
+python3 "$pr_cli" --repo "$repo" --json comments "$number"
 ```
+
+保留已有讨论的作者、正文和讨论 ID。评论条数达到 `--pages` 上限时扩大页数，直到确认讨论已读全。
 
 ## 检出源码
 
@@ -55,3 +50,16 @@ done
    ```
 
    任一检查失败时先补齐检出。缺少 merge-base 时说明无法确定的比较范围。验证通过后，在该工作树中读取完整源码。收尾只移除本任务新建且仍干净的临时工作树，复用的工作树留在原处。
+
+## 本地分支和独立 RFC
+
+- **本地分支。** 记录目标 base、merge-base、HEAD 和工作区状态。以 `git diff <merge-base> HEAD` 核对已提交改动。要求包含工作区时，用 `git status --short --untracked-files=all` 清点，再分别读暂存、未暂存和未跟踪内容。只审暂存内容时，从索引读文件和行号。
+- **独立 RFC。** 固定受审正文版本及关联 issue、PR 或实现版本。涉及源码的主张沿对应提交核对。
+
+## 复审范围
+
+从上次完整评审的 head 追到当前 head，包括为处理旧意见新增的代码。base 变化或历史重写时，比较两轮各自相对 merge-base 的 diff。旧版本无法还原时，重审当前完整 diff，并把比较范围记入结论的评审对象。
+
+## 交付前确认快照
+
+回读 GitCode PR 的 base/head。head 更新时先检出新版本。任一端更新都重新确定 merge-base、变更范围及哪些旧讨论仍对应当前源码。

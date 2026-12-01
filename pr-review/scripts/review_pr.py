@@ -117,9 +117,9 @@ def overview(snapshot):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="GitCode PR 只读概览、讨论和复审增量")
+    parser = argparse.ArgumentParser(description="GitCode PR 只读概览、讨论、Actions 和复审增量")
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("pr", nargs="?", metavar="PR", help="编号（默认 Ascend/torchtitan-ascend）或 GitCode 链接")
+    source.add_argument("pr", nargs="?", metavar="PR", help="编号（默认 Ascend/torchtitan-ascend）、GitCode PR 或 Actions run 链接")
     source.add_argument("--read", type=Path, metavar="快照", help="离线读取已有快照")
     source.add_argument("--refresh", type=Path, metavar="旧快照", help="联网比较版本、正文和讨论，输出差异")
     view = parser.add_mutually_exclusive_group()
@@ -127,10 +127,31 @@ def main(argv=None):
     view.add_argument("--body", action="store_true", help="查看完整 PR 正文")
     view.add_argument("--comments", action="store_true", help="只看讨论索引，联网时只请求评论")
     view.add_argument("--activity", action="store_true", help="列出折叠的流程回执与 ID，按需用 --thread 展开")
+    view.add_argument("--actions", action="store_true", help="查该 PR 的 GitCode Actions 运行与各 job 状态")
     view.add_argument("--thread", metavar="ID", help="看完整讨论，接受根评论、嵌套回复或讨论 ID")
     view.add_argument("--local", type=Path, metavar="检出", help="用本地对象核对 merge-base 和变更文件")
+    parser.add_argument("--run", metavar="ID", help="选定 Actions run，默认取平台列表首条")
+    parser.add_argument("--job", metavar="名称或ID", help="读取一个 Actions job 的 checkout、测试与失败证据")
+    parser.add_argument("--case", metavar="用例", help="在所选 job 中按 node ID 或配方名的子串筛选结果")
     args = parser.parse_args(argv)
     comments_view = args.comments or args.activity or args.thread is not None
+    action_link = args.pr and "/actions/runs/" in args.pr
+    if args.actions or action_link or any(value is not None for value in (args.run, args.job, args.case)):
+        if not args.pr or args.refs or args.body or args.local or comments_view:
+            parser.error("Actions 使用在线 PR 编号、PR 链接或 run 链接，与快照和其他视图分开调用")
+        from review_actions import action_report, run_link
+        if action_link:
+            link = run_link(args.pr)
+            if not link or (args.run is not None and args.run != link[1]):
+                parser.error("无效的 GitCode Actions run 链接或 --run 与链接不一致")
+            repo, run_id = link
+            number = None
+        else:
+            repo, number = target(args.pr)
+            run_id = args.run
+        for line in action_report(repo, number, run_id, args.job, args.case):
+            print(line)
+        return
     if args.refresh and (args.refs or args.body or comments_view):
         parser.error("选择单项视图请用 PR 或 --read，--refresh 比较整份快照")
     previous = None

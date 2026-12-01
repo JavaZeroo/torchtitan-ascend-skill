@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 RFC，判断设计归属、实现与验收证据，复核检视意见，起草或润色行级评论，按实际发出的回复校准评审。
+description: 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 RFC，判断设计归属、实现与验收证据，查询 GitCode Actions 的失败步骤和用例结果，复核检视意见，起草或润色行级评论，按实际发出的回复校准评审。
 ---
 
 # TorchTitan-Ascend PR 检视
@@ -10,6 +10,7 @@ description: 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 
 ## 按任务进入
 
 - **只查 PR 信息。** 从外层工作区运行 `python3 .agents/skills/pr-review/scripts/review_pr.py <编号或链接>`。只问版本加 `--refs`，只问作者回复加 `--comments` 或 `--thread <ID>`。已保存快照时，用 `--read <快照>` 离线查看，问「有更新吗」用 `--refresh <快照>`。这些问题可直接据输出作答。
+- **查 GitCode Actions。** 在 PR 编号后加 `--actions` 查看近期运行和 job 状态。核对受测提交、用例或失败步骤时，指定 run 和 job 读取[对应日志证据](references/checkout-pr.md#gitcode-actions)。
 - **首审、复审、单点代码追问。** 从第 1 步固定本轮证据。单点只追相关路径，证据深度与完整评审一致。
 - **已有意见只需润色。** 直接读[交付格式与评论写法](references/review-response.md)。需要确认代码事实或行号时，从第 1 步开始。
 - **对照聊天与实际发布的回复。** 读[评审复盘](references/review-calibration.md)。

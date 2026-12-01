@@ -14,8 +14,20 @@ python3 "$pr_cli" 309
 概览给出标题、源分支、完整 base/head、状态与标签、正文预览、人工讨论及嵌套回复索引。首行是本轮完整 JSON 快照的路径。后续命令将这一路径作为 `snapshot`。需要跨日保留时，可在首次调用前将 `TMPDIR` 指向任务的证据目录。
 
 - 正文被截断时用 `python3 "$pr_cli" --read "$snapshot" --body`。按评论、回复或讨论 ID 用 `--read "$snapshot" --thread <ID>` 取整条讨论。复盘取原文和发布时间也用这个入口。
-- 索引折叠已知机器人、纯流程命令和代码更新通知。要找 CI 回执，用 `--read "$snapshot" --activity` 找到记录 ID，再用 `--thread` 看运行链接。快照中的 `.comments` 保留全部原始记录、`discussion_id`、`diff_position`、`resolved` 及嵌套 `reply[]`。平台返回的标签、CI 门禁字段和线程关闭状态按其原义报告。需要确认实际测试的提交、用例或断言时再取对应 job 日志。[GitCode API 事实卡](../../../../docs/a5/gitcode.md)
+- 索引折叠已知机器人、纯流程命令和代码更新通知。回查历史 CI 评论用 `--read "$snapshot" --activity` 找到记录 ID，再用 `--thread` 看原文。快照中的 `.comments` 保留全部原始记录、`discussion_id`、`diff_position`、`resolved` 及嵌套 `reply[]`。查平台当前运行走下方 Actions 入口。[GitCode API 事实卡](../../../../docs/a5/gitcode.md)
 - 单查版本、正文或评论时可直接给编号加 `--refs`、`--body`、`--comments` 或 `--thread <ID>`。只请求该项所需的接口。
+
+## GitCode Actions
+
+```bash
+python3 "$pr_cli" 309 --actions
+python3 "$pr_cli" 309 --run 77c60afdb88b4cecb990cd85ace728d6 --job sca-pr
+python3 "$pr_cli" https://gitcode.com/Ascend/torchtitan-ascend/actions/runs/b4e3d44b7a2044b2b08d06c00555d3bd --job UT_CPU --case 'test_enable_profiling_override'
+```
+
+按 PR 公开号直接查询 Actions v8。需要鉴权时按[本机凭据](../../../../ENVIRONMENT.md#本机凭据)加载 `GITCODE_API`。默认列出最近 5 条运行及总数，展开首条运行的各 job 状态。用 PR 编号加 `--run` 定位旧运行时，脚本会核对它所属的 PR。多个 job 失败时按结束时间报告最早的一项，并列或缺少时间也会注明。
+
+只对指定的 `--job` 下载日志。用完整 job ID 区分重名任务。受测版本逐 job 看 checkout 步骤。如果日志只给 merge ref，就记录该 ref 和「实际 SHA 未确认」。运行元数据里的 `head_sha` 单独报告。用 `--case` 筛选 pytest 的具名结果或集成配方命令的退出码，输出含步骤日志行号。多条命令组成的配方需要逐条核对，只有外层成功回执时仍缺执行证据。
 
 ## 检出源码
 

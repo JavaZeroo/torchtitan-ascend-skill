@@ -9,6 +9,7 @@ description: 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 
 
 ## 按任务进入
 
+- **只查 PR 信息。** 从外层工作区运行 `python3 .agents/skills/pr-review/scripts/review_pr.py <编号或链接>`。只问版本加 `--refs`，只问作者回复加 `--comments` 或 `--thread <ID>`。已保存快照时，用 `--read <快照>` 离线查看，问「有更新吗」用 `--refresh <快照>`。这些问题可直接据输出作答。
 - **首审、复审、单点代码追问。** 从第 1 步固定本轮证据。单点只追相关路径，证据深度与完整评审一致。
 - **已有意见只需润色。** 直接读[交付格式与评论写法](references/review-response.md)。需要确认代码事实或行号时，从第 1 步开始。
 - **对照聊天与实际发布的回复。** 读[评审复盘](references/review-calibration.md)。
@@ -21,7 +22,7 @@ description: 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 
 
 ### 2. 判断问题和方案，再决定细审范围
 
-加载[评审依据与五维检查](references/review-checks.md)。先用其中的「软件设计」核实问题、实际用例、实现归属和可复用入口。取得支持设计判断的证据后，再确定后续范围。
+完整评审从[评审依据与五维检查](references/review-checks.md)的「软件设计」核实问题、实际用例、实现归属和可复用入口，再确定后续范围。单点代码追问只读取相关仓规和检查小节。
 
 | 设计判断 | 后续评审范围 |
 | --- | --- |

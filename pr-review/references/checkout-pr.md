@@ -4,52 +4,30 @@
 
 ## 读取 GitCode PR
 
-将链接中的目标仓 `owner/name` 和 PR 编号分别赋给 `repo`、`number`。只给编号时，目标仓用 `Ascend/torchtitan-ascend`。在外层 A5 工作区根目录运行以下命令。认证与 API 字段见 [GitCode API 事实卡](../../../../docs/a5/gitcode.md)。
+在外层 A5 工作区使用[评审取证脚本](../scripts/review_pr.py)。编号默认属于 `Ascend/torchtitan-ascend`，其他仓传完整 GitCode 链接。
 
 ```bash
-set -euo pipefail
-pr_cli="$PWD/scripts/gitcode_pr.py"
-pr=$(python3 "$pr_cli" --repo "$repo" --json show "$number")
-head_sha=$(jq -er '.head.sha | select(test("^[0-9a-f]{40}$"))' <<<"$pr")
-base_sha=$(jq -er '.base.sha | select(test("^[0-9a-f]{40}$"))' <<<"$pr")
-jq '{title,body,state,draft,html_url,source:.head.repo.full_name,branch:.head.ref}' <<<"$pr"
-python3 "$pr_cli" --repo "$repo" --json comments "$number"
+pr_cli=.agents/skills/pr-review/scripts/review_pr.py
+python3 "$pr_cli" 309
 ```
 
-评论用 `--json` 读取。每个根评论保留 `id`、`discussion_id`、位置和 `resolved`，并展开其 `reply[]`，用回复自己的 ID、作者、正文和 `created_at` 还原讨论顺序。作者答复、提交变更通知和线程关闭分别记录。评论条数达到 `--pages` 上限时继续翻页。
+概览给出标题、源分支、完整 base/head、状态与标签、正文预览、人工讨论及嵌套回复索引。首行是本轮完整 JSON 快照的路径。后续命令将这一路径作为 `snapshot`。需要跨日保留时，可在首次调用前将 `TMPDIR` 指向任务的证据目录。
+
+- 正文被截断时用 `python3 "$pr_cli" --read "$snapshot" --body`。按评论、回复或讨论 ID 用 `--read "$snapshot" --thread <ID>` 取整条讨论。复盘取原文和发布时间也用这个入口。
+- 索引折叠已知机器人、纯流程命令和代码更新通知。要找 CI 回执，用 `--read "$snapshot" --activity` 找到记录 ID，再用 `--thread` 看运行链接。快照中的 `.comments` 保留全部原始记录、`discussion_id`、`diff_position`、`resolved` 及嵌套 `reply[]`。平台返回的标签、CI 门禁字段和线程关闭状态按其原义报告。需要确认实际测试的提交、用例或断言时再取对应 job 日志。[GitCode API 事实卡](../../../../docs/a5/gitcode.md)
+- 单查版本、正文或评论时可直接给编号加 `--refs`、`--body`、`--comments` 或 `--thread <ID>`。只请求该项所需的接口。
 
 ## 检出源码
 
-1. 将 `source_repo` 设为目标仓已有的自有、非浅、非稀疏检出的绝对路径。没有这样的检出时，在本任务的新目录执行 `git clone "https://gitcode.com/$repo.git" "$source_repo"`。向目标仓取 PR 的 head ref 和已记录的 base 提交，核对本次 fetch 返回的第一个提交。
+从目标仓已有的完整检出开始。用 `--local` 从本地提交对象计算 merge-base 和文件清单，避免从 API 再读一份 patch。首审可以直接运行 `python3 "$pr_cli" 309 --local "$source_repo"`。已有快照时运行：
 
-   ```bash
-   git -C "$source_repo" fetch --no-tags "https://gitcode.com/$repo.git" \
-     "refs/merge-requests/$number/head" "$base_sha"
-   test "$(git -C "$source_repo" rev-parse FETCH_HEAD)" = "$head_sha"
-   ```
+```bash
+python3 "$pr_cli" --read "$snapshot" --local "$source_repo"
+```
 
-   head 不一致时重新读取 PR 元数据，再按新快照抓取。取不到对象时报告目标仓、编号及缺少的提交。
-
-2. 用 `git -C "$source_repo" worktree list --porcelain` 找 HEAD 等于 `$head_sha` 的自有工作树。用第 3 步的命令检查候选根目录、HEAD、工作区状态及稀疏配置。找到合格目录时，用它的绝对路径作为 `review_dir` 并进入第 3 步。没有合格目录时执行下列创建命令，Git 按固定提交检出完整源码。
-
-   ```bash
-   review_dir=$(mktemp -d "${TMPDIR:-/tmp}/pr-${number}-XXXXXXXX")
-   git -C "$source_repo" worktree add --detach "$review_dir" "$head_sha"
-   ```
-
-3. 进入选定工作树，确认版本、干净状态和完整检出，再独立求两个提交的共同基线。
-
-   ```bash
-   cd "$review_dir"
-   test "$(pwd -P)" = "$(git rev-parse --show-toplevel)"
-   test "$(git rev-parse HEAD)" = "$head_sha"
-   test -z "$(git status --porcelain --untracked-files=all)"
-   test "$(git config --type=bool --default=false --get core.sparseCheckout)" = false
-   merge_base=$(git merge-base "$base_sha" HEAD)
-   git diff --name-status "$merge_base" HEAD
-   ```
-
-   任一检查失败时先补齐检出。缺少 merge-base 时说明无法确定的比较范围。验证通过后，在该工作树中读取完整源码。收尾只移除本任务新建且仍干净的临时工作树，复用的工作树留在原处。
+1. 缺少对象时，从目标仓抓取 `refs/merge-requests/<编号>/head` 和快照的 base SHA，核对抓到的 head 与快照一致后重试。两者不同就刷新快照。缺少完整检出时，在本任务新目录克隆目标仓。
+2. 脚本报告工作树与 head 一致、干净且非稀疏时，直接复用。从其他检出核对单个已提交文件可用 `git -C "$source_repo" show "$head_sha:<仓内路径>"`。完整评审或运行测试需要源码目录时，用 `git -C "$source_repo" worktree list --porcelain` 找到相同 head 的自有检出，再以该目录运行 `--read "$snapshot" --local "$review_dir"` 确认状态。
+3. 缺少合适检出时，在任务临时目录用 `git -C "$source_repo" worktree add --detach "$review_dir" "$head_sha"` 创建完整工作树。收尾只移除本任务新建且仍干净的工作树。
 
 ## 本地分支和独立 RFC
 
@@ -58,8 +36,8 @@ python3 "$pr_cli" --repo "$repo" --json comments "$number"
 
 ## 复审范围
 
-从上次完整评审的 head 追到当前 head，包括为处理旧意见新增的代码。沿用旧讨论或前一场聊天时，带上用户纠正过的支持范围、已撤回的判断及其依据。即使 head 相同，也回读嵌套回复、PR 正文中的新证据及 CI。作者说已处理时，对照所指代码或实际运行的用例更新旧意见。base 变化或历史重写时，比较两轮各自相对 merge-base 的 diff。旧版本无法还原时，重审当前完整 diff，并把比较范围记入结论的评审对象。
+有上轮快照时用 `python3 "$pr_cli" --refresh "$snapshot"` 查变化。脚本重新读取元数据和全部讨论，只显示有变化的字段和讨论。证据变化时首行给出新快照，供下一轮比较。两端提交有变化时，可在刷新命令加 `--local "$source_repo"`，比较两轮 head 和各自的 merge-base。上轮只留下 SHA 时，用[本地 Git 范围脚本](../scripts/review_git.py)的 `--previous-head` 和 `--previous-base`。沿用旧讨论或前一场聊天时，带上用户纠正过的支持范围、已撤回的判断及其依据。即使 head 相同，也回读嵌套回复、PR 正文中的新证据及 CI。作者说已处理时，对照所指代码或实际运行的用例更新旧意见。base 变化或历史重写时，比较两轮各自相对 merge-base 的 diff。旧版本无法还原时，重审当前完整 diff，并把比较范围记入结论的评审对象。
 
 ## 交付前确认快照
 
-回读 GitCode PR 的 base/head。head 更新时先检出新版本。任一端更新都重新确定 merge-base、变更范围及哪些旧讨论仍对应当前源码。
+只核对版本时运行 `python3 "$pr_cli" <编号或链接> --refs`，与本轮快照比较。也需要复核正文或作者最新答复时用 `--refresh`。head 更新时先检出新版本。任一端更新都重新确定 merge-base、变更范围及哪些旧讨论仍对应当前源码。

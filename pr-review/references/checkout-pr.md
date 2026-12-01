@@ -16,7 +16,7 @@ jq '{title,body,state,draft,html_url,source:.head.repo.full_name,branch:.head.re
 python3 "$pr_cli" --repo "$repo" --json comments "$number"
 ```
 
-保留已有讨论的作者、正文和讨论 ID。评论条数达到 `--pages` 上限时扩大页数，直到确认讨论已读全。
+评论用 `--json` 读取。每个根评论保留 `id`、`discussion_id`、位置和 `resolved`，并展开其 `reply[]`，用回复自己的 ID、作者、正文和 `created_at` 还原讨论顺序。作者答复、提交变更通知和线程关闭分别记录。评论条数达到 `--pages` 上限时继续翻页。
 
 ## 检出源码
 
@@ -58,7 +58,7 @@ python3 "$pr_cli" --repo "$repo" --json comments "$number"
 
 ## 复审范围
 
-从上次完整评审的 head 追到当前 head，包括为处理旧意见新增的代码。base 变化或历史重写时，比较两轮各自相对 merge-base 的 diff。旧版本无法还原时，重审当前完整 diff，并把比较范围记入结论的评审对象。
+从上次完整评审的 head 追到当前 head，包括为处理旧意见新增的代码。沿用旧讨论或前一场聊天时，带上用户纠正过的支持范围、已撤回的判断及其依据。即使 head 相同，也回读嵌套回复、PR 正文中的新证据及 CI。作者说已处理时，对照所指代码或实际运行的用例更新旧意见。base 变化或历史重写时，比较两轮各自相对 merge-base 的 diff。旧版本无法还原时，重审当前完整 diff，并把比较范围记入结论的评审对象。
 
 ## 交付前确认快照
 

@@ -88,7 +88,7 @@ def refs(pr):
 
 def changes(old, new):
     old_pr, pr = old["pr"], new["pr"]
-    fields = sorted(key for key in old_pr.keys() | pr.keys() if old_pr.get(key) != pr.get(key))
+    fields = sorted(key for key in (old_pr.keys() | pr.keys()) - {"body"} if old_pr.get(key) != pr.get(key))
     before = {item["id"]: item for item in old["comments"]}
     after = {item["id"]: item for item in new["comments"]}
     changed = [item for ident, item in after.items() if item != before.get(ident)]
@@ -99,8 +99,6 @@ def changes(old, new):
         for side in ("base", "head"):
             if pr[side]["sha"] != old_pr[side]["sha"]:
                 lines.append(f"上次 {side} {old_pr[side]['sha']}")
-        if "body" in fields:
-            lines.append("正文已更新，用 --read <新快照> --body 读取。")
     if changed:
         lines.append("新增或有变化的讨论 ID " + ", ".join(str(item["id"]) for item in changed))
         lines.append(render_comments(changed))
@@ -111,9 +109,7 @@ def changes(old, new):
 
 def overview(snapshot):
     pr = snapshot["pr"]
-    body = (pr.get("body") or "").strip()
-    preview = body if len(body) <= 600 else body[:600] + "…[截断，用 --body 读取全文]"
-    return "\n".join([refs(pr), f"PR 正文（{len(body)} 字符）", preview, render_comments(snapshot["comments"])])
+    return "\n".join([refs(pr), render_comments(snapshot["comments"])])
 
 
 def main(argv=None):

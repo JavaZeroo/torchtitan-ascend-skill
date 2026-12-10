@@ -44,13 +44,15 @@ class ReviewPrTest(unittest.TestCase):
                     self.assertEqual(cli.read_comments("a/b", 1), first + last)
                 self.assertEqual([call.kwargs["params"]["page"] for call in request.call_args_list], [1, 2])
 
-    def test_refresh_same_head_detects_reply_body_and_removed_thread(self):
+    def test_default_overview_and_refresh_ignore_body_while_tracking_threads_and_refs(self):
         pr = {"head": {"sha": "a" * 40}, "base": {"sha": "b" * 40},
               "body": "old body", "title": "demo", "html_url": "url", "state": "open"}
         root = {"id": 1, "body": "review item", "user": {"login": "reviewer"}}
         old = {"repo": "a/b", "number": 7, "pr": pr, "comments": [root, {"id": 5, "body": "earlier"}]}
+        self.assertNotIn("old body", cli.overview(old))
         new = deepcopy(old)
         new["pr"]["body"] = "revised proof"
+        new["pr"]["title"] = "updated demo"
         new["comments"].pop()
         new["comments"][0]["reply"] = [{"id": 2, "user": {"login": "author"}, "body": "evidence"}]
         with tempfile.TemporaryDirectory() as directory, patch.object(tempfile, "tempdir", directory):
@@ -62,7 +64,9 @@ class ReviewPrTest(unittest.TestCase):
             latest, report = output.getvalue().split("\n", 1)
             destination = latest.split(" ", 1)[1]
             self.assertNotEqual(destination, source)
-            self.assertIn("body", report)
+            self.assertNotIn("body", report)
+            self.assertNotIn("revised proof", report)
+            self.assertIn("title", report)
             self.assertIn("evidence", report)
             self.assertIn("5", report)
             self.assertEqual(json.loads(Path(source).read_text()), old)
@@ -74,6 +78,11 @@ class ReviewPrTest(unittest.TestCase):
                 cli.main(["--read", destination, "--thread", "2"])
             self.assertIn("review item", output.getvalue())
             self.assertIn("evidence", output.getvalue())
+            with patch.object(cli, "read_comments", side_effect=AssertionError("unexpected network")), \
+                    patch.object(cli, "metadata", side_effect=AssertionError("unexpected network")), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                cli.main(["--read", destination, "--body"])
+            self.assertIn("revised proof", output.getvalue())
 
     def test_folded_ci_receipt_is_reachable_from_refresh(self):
         notice = {"id": 19, "user": {"login": "ascend-robot"}, "body": "CI run /actions/runs/1234"}

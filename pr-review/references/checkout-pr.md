@@ -11,11 +11,11 @@ pr_cli=.agents/skills/pr-review/scripts/review_pr.py
 python3 "$pr_cli" 309
 ```
 
-概览给出标题、源分支、完整 base/head、状态与标签、正文预览、人工讨论及嵌套回复索引。首行是本轮完整 JSON 快照的路径。后续命令将这一路径作为 `snapshot`。需要跨日保留时，可在首次调用前将 `TMPDIR` 指向任务的证据目录。
+概览给出标题、源分支、完整 base/head、状态、标签、平台 CI 字段及人工讨论与嵌套回复索引（默认不输出 PR 正文，评审只以实际代码 diff 和讨论记录为准）。首行是本轮完整 JSON 快照的路径，后续命令将该路径作为 `snapshot`。需要跨日保留时，首次调用前将 `TMPDIR` 指向任务证据目录。
 
-- 正文被截断时用 `python3 "$pr_cli" --read "$snapshot" --body`。按评论、回复或讨论 ID 用 `--read "$snapshot" --thread <ID>` 取整条讨论。复盘取原文和发布时间也用这个入口。
-- 索引折叠已知机器人、纯流程命令和代码更新通知。回查历史 CI 评论用 `--read "$snapshot" --activity` 找到记录 ID，再用 `--thread` 看原文。快照中的 `.comments` 保留全部原始记录、`discussion_id`、`diff_position`、`resolved` 及嵌套 `reply[]`。查平台当前运行走下方 Actions 入口。[GitCode API 事实卡](../../../../docs/a5/gitcode.md)
-- 单查版本、正文或评论时可直接给编号加 `--refs`、`--body`、`--comments` 或 `--thread <ID>`。只请求该项所需的接口。
+- 按评论、回复或讨论 ID 用 `python3 "$pr_cli" --read "$snapshot" --thread <ID>` 读取整条讨论。
+- 索引折叠已知机器人、纯流程命令和代码更新通知。回查历史 CI 评论用 `--read "$snapshot" --activity` 找到记录 ID，再用 `--thread` 看原文。快照中的 `.comments` 保留全部原始记录、`discussion_id`、`diff_position`、`resolved` 及嵌套 `reply[]`。
+- 单查版本或评论时可直接给编号加 `--refs`、`--comments` 或 `--thread <ID>`，仅请求该项所需接口；仅在用户明确追问 PR 正文时传 `--body`。 [GitCode API 事实卡](../../../../docs/a5/gitcode.md)
 
 ## GitCode Actions
 
@@ -31,13 +31,13 @@ python3 "$pr_cli" https://gitcode.com/Ascend/torchtitan-ascend/actions/runs/b4e3
 
 ## 检出源码
 
-从目标仓已有的完整检出开始。用 `--local` 从本地提交对象计算 merge-base 和文件清单，避免从 API 再读一份 patch。首审可以直接运行 `python3 "$pr_cli" 309 --local "$source_repo"`。已有快照时运行：
+从目标仓已有的完整检出开始。用 `--local` 从本地提交对象计算 merge-base 和文件清单，避免从 API 再读一份 patch。首审可直接运行 `python3 "$pr_cli" 309 --local "$source_repo"`；已有快照时运行：
 
 ```bash
 python3 "$pr_cli" --read "$snapshot" --local "$source_repo"
 ```
 
-1. 缺少对象时，从目标仓抓取 `refs/merge-requests/<编号>/head` 和快照的 base SHA，核对抓到的 head 与快照一致后重试。两者不同就刷新快照。缺少完整检出时，在本任务新目录克隆目标仓。
+1. 缺少对象时，从目标仓抓取 `refs/merge-requests/<编号>/head` 和快照的 base SHA，核对抓到的 head 与快照一致后重试；两者不同就刷新快照。缺少完整检出时，在本任务新目录克隆目标仓。
 2. 脚本报告工作树与 head 一致、干净且非稀疏时，直接复用。从其他检出核对单个已提交文件可用 `git -C "$source_repo" show "$head_sha:<仓内路径>"`。完整评审或运行测试需要源码目录时，用 `git -C "$source_repo" worktree list --porcelain` 找到相同 head 的自有检出，再以该目录运行 `--read "$snapshot" --local "$review_dir"` 确认状态。
 3. 缺少合适检出时，在任务临时目录用 `git -C "$source_repo" worktree add --detach "$review_dir" "$head_sha"` 创建完整工作树。收尾只移除本任务新建且仍干净的工作树。
 
@@ -48,8 +48,12 @@ python3 "$pr_cli" --read "$snapshot" --local "$source_repo"
 
 ## 复审范围
 
-有上轮快照时用 `python3 "$pr_cli" --refresh "$snapshot"` 查变化。脚本重新读取元数据和全部讨论，只显示有变化的字段和讨论。证据变化时首行给出新快照，供下一轮比较。两端提交有变化时，可在刷新命令加 `--local "$source_repo"`，比较两轮 head 和各自的 merge-base。上轮只留下 SHA 时，用[本地 Git 范围脚本](../scripts/review_git.py)的 `--previous-head` 和 `--previous-base`。沿用旧讨论或前一场聊天时，带上用户纠正过的支持范围、已撤回的判断及其依据。即使 head 相同，也回读嵌套回复、PR 正文中的新证据及 CI。作者说已处理时，对照所指代码或实际运行的用例更新旧意见。base 变化或历史重写时，比较两轮各自相对 merge-base 的 diff。旧版本无法还原时，重审当前完整 diff，并把比较范围记入结论的评审对象。
+有上轮快照时用 `python3 "$pr_cli" --refresh "$snapshot"`（两端提交变化时加 `--local "$source_repo"`），或用[本地 Git 范围脚本](../scripts/review_git.py)的 `--previous-head` 和 `--previous-base`。按以下三步核对变化：
+
+1. **刷新讨论与版本。** 即使 head 相同，也逐条展开新增或有变化的嵌套 `reply[]`；base 变化或历史重写时比较两轮各自相对 merge-base 的 diff，旧版本无法还原时重审完整 diff 并记入评审对象。
+2. **核对代码与验收证据本身。** 作者回复“已处理”或贴截图/日志时，逐项核对当前 head 源码、`ci/testlists/` 以及截图末行的完整配方名、并行组合与完成步数。
+3. **沿用已拍板前提。** 继承旧线程或前序对话中用户已确认的支持范围、保留写法及已撤回判断。
 
 ## 交付前确认快照
 
-只核对版本时运行 `python3 "$pr_cli" <编号或链接> --refs`，与本轮快照比较。也需要复核正文或作者最新答复时用 `--refresh`。head 更新时先检出新版本。任一端更新都重新确定 merge-base、变更范围及哪些旧讨论仍对应当前源码。
+只核对版本时运行 `python3 "$pr_cli" <编号或链接> --refs`，与本轮快照比较；需要复核作者最新答复时用 `--refresh`。head 更新时先检出新版本；任一端更新都重新确定 merge-base、变更范围及哪些旧讨论仍对应当前源码。

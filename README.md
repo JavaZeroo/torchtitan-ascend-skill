@@ -1,0 +1,30 @@
+# torchtitan-ascend-skill
+
+用于 TorchTitan-Ascend 日常研发、PR 检视、GitCode MR 协作、A5 NPU 真机任务调度、精度对齐与性能分析的 Agent Skills 集合。
+
+## 目录与技能列表
+
+| 技能 | 路径 | 职责 |
+| --- | --- | --- |
+| `pr-review` | `pr-review/` | 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 RFC，查询 GitCode Actions 日志证据并起草行级检视意见 |
+| `gitcode-mr` | `gitcode-mr/` | 准备、更新或检查 TorchTitan-Ascend 的 GitCode MR，处理合入冲突、回填验证证据、触发或跟进 `compile` |
+| `a5-task-launch` | `a5-task-launch/` | 提交或恢复 A5 真机任务，包括四节点等卡、CANN 镜像与 Weekly 更新、任务容器准备和版本锁定 |
+| `precision-alignment` | `precision-alignment/` | 对齐算子或训练数值，包括改动前后和 GPU/NPU 对照，定位首个输出、梯度或 loss 差异 |
+| `npu-ab-run` | `npu-ab-run/` | 设计和测量 A5 训练性能与显存 A/B，并核算整网 MFU |
+| `npu-profiling` | `npu-profiling/` | 分析 Ascend profiler 导出或 msprof DB，定位慢步、等待和跨 rank 偏差 |
+
+## 工作区挂载方式
+
+在 A5 开发工作区中，本仓库直接检出或挂载于 `.agents/skills/`：
+
+- 各个 Agent 客户端（Antigravity、Codex、Kimi）直接从工作区 `.agents/skills/<skill-name>/SKILL.md` 加载对应技能。
+- 工作区脚本与文档按约定相对路径调用本仓库工具，例如 `scripts/env.sh` 软链指向 `.agents/skills/a5-task-launch/scripts/env.sh`。
+
+## 单元测试
+
+在仓库根目录执行以下命令验证内置脚本与测试：
+
+```bash
+python3 -m unittest discover -s pr-review/tests -v
+python3 -m unittest discover -s a5-task-launch/tests -v
+```

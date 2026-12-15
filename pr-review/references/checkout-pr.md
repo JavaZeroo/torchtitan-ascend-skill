@@ -15,7 +15,7 @@ python3 "$pr_cli" 309
 
 - 按评论、回复或讨论 ID 用 `python3 "$pr_cli" --read "$snapshot" --thread <ID>` 读取整条讨论。
 - 索引折叠已知机器人、纯流程命令和代码更新通知。回查历史 CI 评论用 `--read "$snapshot" --activity` 找到记录 ID，再用 `--thread` 看原文。快照中的 `.comments` 保留全部原始记录、`discussion_id`、`diff_position`、`resolved` 及嵌套 `reply[]`。
-- 单查版本或评论时可直接给编号加 `--refs`、`--comments` 或 `--thread <ID>`，仅请求该项所需接口；仅在用户明确追问 PR 正文时传 `--body`。 [GitCode API 事实卡](../../../../docs/a5/gitcode.md)
+- 单查版本或评论时可直接给编号加 `--refs`、`--comments` 或 `--thread <ID>`，仅请求该项所需接口。位置字段可能只有行号或 `binary`，按同版 diff 与线程内容核实，无法定位时给线程链接并说明。仅在用户明确追问 PR 正文时传 `--body`。 [GitCode API 事实卡](../../../../docs/a5/gitcode.md)
 
 ## GitCode Actions
 
@@ -41,6 +41,17 @@ python3 "$pr_cli" --read "$snapshot" --local "$source_repo"
 2. 脚本报告工作树与 head 一致、干净且非稀疏时，直接复用。从其他检出核对单个已提交文件可用 `git -C "$source_repo" show "$head_sha:<仓内路径>"`。完整评审或运行测试需要源码目录时，用 `git -C "$source_repo" worktree list --porcelain` 找到相同 head 的自有检出，再以该目录运行 `--read "$snapshot" --local "$review_dir"` 确认状态。
 3. 缺少合适检出时，在任务临时目录用 `git -C "$source_repo" worktree add --detach "$review_dir" "$head_sha"` 创建完整工作树。收尾只移除本任务新建且仍干净的工作树。
 
+## 源码扫描
+
+从技能目录按已核实的共同基线和受审提交读取 Git 对象。两端均有完整源码归档时也可以直接比较目录，二选一。
+
+```bash
+python3 scripts/review_coverage.py --repo "$source_repo" "$merge_base" "$head_sha"
+python3 scripts/review_coverage.py "$base_dir" "$head_dir"
+```
+
+[扫描脚本](../scripts/review_coverage.py)用 Python 3.10+ 定位继承、替换、算子注册、异常和测试线索。对改动文件列出 `cann_ops_transformer` 的直接导入和常见字面量加载位置（含未改行）。作用域只提示从哪里追，首次加载需沿调用链确认，另查未改文件、其他扩展与动态导入。归档模式只传纯源码目录。脚本按方法名关联仓内父类，直接读参只列本仓模型和 override 中的 `self.<组件>.weight/bias`。核对导入、别名和实际调用，手查外仓、动态注册、删除、未解析的文件及工作区额外改动。局部追问和仅润色可跳过。
+
 ## 本地分支和独立 RFC
 
 - **本地分支。** 记录目标 base、merge-base、HEAD 和工作区状态。以 `git diff <merge-base> HEAD` 核对已提交改动。要求包含工作区时，用 `git status --short --untracked-files=all` 清点，再分别读暂存、未暂存和未跟踪内容。只审暂存内容时，从索引读文件和行号。
@@ -56,4 +67,4 @@ python3 "$pr_cli" --read "$snapshot" --local "$source_repo"
 
 ## 交付前确认快照
 
-只核对版本时运行 `python3 "$pr_cli" <编号或链接> --refs`，与本轮快照比较；需要复核作者最新答复时用 `--refresh`。head 更新时先检出新版本；任一端更新都重新确定 merge-base、变更范围及哪些旧讨论仍对应当前源码。
+完整在线评审交付前用 `--refresh` 复核代码和讨论，展开影响结论的新回复或截断内容。任一端更新时重算 merge-base、范围、行号与证据适用性。前置 PR 已合入时，区分单独 head、当前目标分支与实际合并结果。只问版本用 `--refs`。

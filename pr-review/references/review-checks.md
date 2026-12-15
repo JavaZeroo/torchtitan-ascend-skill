@@ -10,17 +10,17 @@
 
 ### 按改动路径读取文档
 
-“上游”指受审提交 `pyproject.toml` 锁定的 TorchTitan 版本。
+按受审提交的打包入口追到实际锁定的 TorchTitan 及依赖版本，包括动态读取的 requirements、约束与安装脚本。上游 `main` 只提供设计参考，检查项与受审版冲突时以实际契约为准。
 
 | Ascend 改动目录 | 对应文档与核对内容 |
 | --- | --- |
-| 仓库根目录（`pyproject.toml`、`constraints.txt`、`overrides.txt`、`INSTALL.md`） | 核对单一基线依赖锁定与安装入口；可选第三方包统一放入 `pyproject.toml` `[project.optional-dependencies]`（`pip install -e '.[xxx]'`）并固定 commit/tag，不在文档要求手配 `PYTHONPATH` 或在 CI 脚本硬塞散装 URL。 |
+| 仓库根目录（`pyproject.toml`、`constraints.txt`、`overrides.txt`、`INSTALL.md`） | 对照文档、打包配置、CI 和依赖自身的默认行为，找重复覆盖、失效的旧命令和遗漏的可选依赖。按该版仓规查可选依赖的 extras、commit 或 tag，核实安装命令执行后能导入目标包，避免手配 `PYTHONPATH` 或在 CI 硬塞散装 URL。 |
 | `torchtitan_ascend/`（`train.py`、`_setup.py`、`device.py`） | 按 `ARCHITECTURE.md`「启动生命周期」核对补丁安装、设备绑定、构造与释放顺序；型号查询与校验统一复用 `device.py`（`get_device_name` / `require_device`）。 |
 | `torchtitan_ascend/models/`、`torchtitan_ascend_recipes/`、`docs/models/` | 对照 `docs/models/README.md` 四列索引表、对应模型文档及 `torchtitan_ascend_recipes/README.md`（按任务组织的 RL 配方对齐上游模块命名，如 `alphabet_sort.py`）。 |
 | `torchtitan_ascend/config/`、`torchtitan_ascend/overrides/`、`torchtitan_ascend/extensions/` | 对照锁定上游 `torchtitan/config/README.md`、`OVERRIDE.md` 与 `override_utils.py`（优先复用支持 `kwargs` 与去重的 `add_override`）；分布式对照上游 `torchtitan/distributed/README.md`。 |
 | `torchtitan_ascend/experiments/`、`docs/features/` | 实验特性（如 `graph_trainer`、`torchft`）的模型、pass 与算子归入 `experiments/<特性>/`，不塞进 `patches/`，公共 `overrides/` 不得反向导入 `experiments/`；特性文档不留未合入中间方案的迁移章节。 |
 | `torchtitan_ascend/patches/`、`fixes/` | 读 `torchtitan_ascend/patches/AGENTS.md`、`patches/README.md`、`fixes/README.md`，按 `docs/maintenance.md`「补丁准入与退出」核查。 |
-| `tests/`、`ci/`、`.gitcode/workflows/` | 必读 `tests/README.md`、`CONTRIBUTING.md` 与 `ci/OVERVIEW.zh.md`。`tests/torchtitan/` 仅放修改过的上游同名测试（清单去掉 `torchtitan/` 前缀），`tests/torchtitan-ascend/` 放新增测试（清单保留完整路径，仅无 `torch_npu` 可运行测试放 `unit_tests/cpu/`）。 |
+| `tests/`、`ci/`、`.gitcode/workflows/` | 读受审版 `tests/README.md`、`CONTRIBUTING.md`、`ci/OVERVIEW.zh.md` 和实际 workflow、`ci/run-testlist.sh`。核对设备层、复制位置、收集方式与执行目录。 |
 
 涉及性能与 A/B 对照时，读 `docs/profiling.md`、`docs/maintenance.md`「对照与结论」及 [A/B 验证清单](../../../../docs/a5/ab-validation.md)。
 
@@ -30,29 +30,45 @@
 
 - [ ] **消掉全局 `@patch` 与自定义 `Trainer`。** 优先使用上游公开扩展点（如 `PASS_PIPELINE_REGISTRY`、`MEMORY_POLICY_REGISTRY`、`dist_moe_runtime`、`ActivationRematConfig`、optimizer step hook）或归属 `torch_npu`/算子库修复，避免复制独立 `Trainer` 或用 monkey patch 接管全局行为。改写 `sys.modules` 等全局符号无论写在哪里均按运行时补丁严审；临时改写注意 `finally` 恢复前的并发与跨模型影响，`deferred` patch 分别核对注册、安装、触发是否波及普通配方。若锁定版与上游新基线均无接口，核实隔离范围并登记 `patches/README.md`。
 - [ ] **复用上游与 `overrides/common/` 既有实现。** Norm、SwiGLU、上游 `DenseFeedForward`、RoPE、`_SparseFlashAttention`、`lig_kl` 等不按模型复制；Eager 与 Graph 算子不维护两套 autograd 副本，优先同算子原处加 `register_fake` 或基类抽小钩子方法。
+- [ ] **对照新增子类和封装。** 带着命中新分支的开关、可选参数和输入布局，沿父类原方法查返回值、精度和梯度。区分已有功能、新的实现手段和已证明的收益。已有功能改用专用内核时，先回答为何不能沿用父类，再看能否共用更底层的封装。核对兄弟模型的参数差异、可前移的公共元数据和反向保存点。
+- [ ] **分段判断复用。** 先按操作搜公共实现和兄弟模型，再对照输入布局、返回顺序、累加精度与梯度。例如 MXFP8 的分块量化有差异，仍要单查 BF16 反向 GMM、token 排列和槽位恢复。比较不传权重的恢复与融合加权，保留必要的 FP32 有序累加。给出能共用的具体函数、保留的差异及依据。
+- [ ] **补丁对普通流程的影响。** 逐处对照基线，查普通 Eager、开关关闭、开启但图中无目标算子、编译成功或异常后同进程再调用。分别核实全局注册残留、分派命中与结果变化。对照已有原生接口或局部改图，说明全局修改是否必要、最少能删到哪里。
 - [ ] **对齐上游 `Module.Config` 内嵌与职责归位。** 模型继承 `Module` 并将 `Config` 内嵌在组件类内，不单开扁平 `configuration.py`；硬件/融合算子维度约束放在对应组件或 override 的 `Config.__post_init__` / `__init__`。
 - [ ] **排查通用模块边界坏味道。** 检查依赖倒置（公共模块导入可选后端迫使无关配方加载）、接口隔离（只读少数属性却传整个 `Trainer`，或靠原地修改入参回传结果）、里氏替换（override 保持受支持输入的返回值、分片布局与梯度契约）、霰弹式多处白名单、发散式混杂职责、跨层重复条件分支与 `isinstance(cfg, 某模型.Config)` 分派、Feature Envy（外部读取内部字段计算再传回），以及无消费者或纯转发中间层。
 - [ ] **消除时间耦合与单开陷阱。** 必须配套使用的 override 在配方与文档中提供成组启用入口，避免单开时静默漏掉初始化、回调或通信域创建。
 
 ### 2. 单后端、单基线与 Recipe 纯粹性
 
-- [ ] **单后端与单一锁定基线极简。** 删掉 `device == "npu"` 判断、跨 PyTorch 版本兼容分支、无依据多路径 `try/import`、测试顶层劫持 `sys.modules.setdefault` 的空壳桩及废弃注释。
-- [ ] **配置单一真源与生命周期约束。** 避免同时存在 `enable_x`、模式字符串与子配置导致生效值冲突；不用 `None` 掩盖必填字段，不在配置属性中读取进程组或环境变量；顶层导入与配置生成不触发 `torch_npu` 初始化或设备探测；显式选中的 NPU 实现缺依赖或入参越界时直接 `ValueError` 报错，不吞异常静默回退。
+- [ ] **单后端与单一锁定基线极简。** 先确认锁定版本实际调用哪条分支。删除恒定的后端判断、不可达的版本探测、多余导入兜底和空壳桩前，核对未选中的可选依赖、CPU 测试隔离及仅在锁定版本可用的接口。先分清基础模型、测试参考和显式 NPU override 的职责，再判断有无禁止的回退。
+- [ ] **配置单一真源与生命周期约束。** 避免同时存在 `enable_x`、模式字符串与子配置导致生效值冲突；不用 `None` 掩盖必填字段，不在配置属性中读取进程组或环境变量；顶层导入与配置生成不触发 `torch_npu` 初始化或设备探测；选中实现时暴露真实依赖错误，配置越界用 `ValueError`，不吞异常静默回退。
 - [ ] **Recipe 固定规模且不默认开实验特性。** 可选优化保持默认关闭；特定规模配方按卡数固定命名（如 `*_64p`）而不读 `WORLD_SIZE` 动态分支；改层数/专家数单独定义骨干构造函数，不先建全量模型再逐处篡改尺寸；核对 `derive()` 浅拷贝边界。
+
+#### 算子加载时机
+
+- [ ] **防止 [#428](https://gitcode.com/Ascend/torchtitan-ascend/merge_requests/428) 回归。** 从 pytest 收集、包导出、导入 override 和生成配方分别追到首次加载可选扩展的位置。查间接导入、装饰器、注册及模块级 `importorskip`。即使装了依赖且未探测设备，也要查是否提前加载二进制。私有模块顶层导入要反查谁首次导入它。
+- [ ] **验证加载边界。** 在独立冷进程中拦截并记录目标包导入，排除预加载和测试桩。对照基线，确认收集、生成配置和未选用路径不会因本次改动加载扩展。无效配置或错误设备先报对应错误。参照 mHC 的 `test_mhc_loading.py`，合法构造才加载实现并注册 SPMD，缺包时透出真实错误。若首次调用才加载，另查失败时机、首次抓图与注册顺序，区分与收集期回归的差别。
+- [ ] **确认分派仍生效。** 若构造后严格 SPMD 会替换 `Function.apply`，检查调用时能否取到新方法，避免构造时缓存旧绑定。用真实模块入口覆盖前反向。
 
 ### 3. 正确性（聚焦真实公开训练路径）
 
+- [ ] **选择范围和计算命中。** 对公开 transform、override 和按名称选层的接口，列出接受的目标类型，反查预置列表排除了哪些同类型节点以及原因。逐处找直接读参数再算、函数式调用或旁路。只选一个可疑节点，从校验、替换、实际算子一直查到统计或状态。区分配置已变、计算是否命中、指标是否误报。组合两个变换时，两种顺序分别检查，核实后换的后端会不会绕开先前的约束。确认允许显式指定且可达再报，列全同根因位置，注明不受影响的预设。
+- [ ] **支持范围与状态变化。** 区分默认启用、文档明确支持的开关组合和手工叠加。逐项支持不自动承诺任意组合。共享状态要查跨层、跨步、异常后再进入及原地改写，必要时对照两次调用的输出和梯度。
 - [ ] **替换命中与默认语义对齐。** 对照 `override` 匹配的 `target` / `exact` / `fqns` 父子冲突与命令行优先级；预期改变计算却得到完全相同数值时先确认新实现实际命中。对照上游原实现检查默认值、公式与 dtype 约定（如 `DistMuon` 传 `momentum_mode="vanilla"`、`AdamW(fused=False)` 被覆盖需 warning、`eps=None` 精度规则、FSDP2 下关键参数通过 `param_dtype_override_fn` 保 FP32）。
 - [ ] **打包文档边界与共享状态隔离。** 以真实 packing 训练路径为准，核对多文档因果掩码、Top-K 选词隔离与无效槽清零；按 `cu_seqlens` 等输入张量做缓存时，检查不同参数层（如不同 `compress_ratio`）共用输入是否串 key。
-- [ ] **DTensor 分片、并行组合与异常一致。** 核对 TP/CP/EP/PP/HSDP 角落组合：mesh 维数或轴序写死、PP 某 stage 无目标层、`EP=1` 与 `TP>1`、FSDP/HSDP 与梯度累积及重算交互；forward 新增 `.to_local()` / `DTensor.from_local` / `local_map` 时的输入输出与梯度 placement；显式 FP32/autocast 实际执行与累加 dtype 降级；TP>1 时复制模块辅助损失按全局 head 归一化并缩放 `1 / tp_size` 梯度；跳步计步、checkpoint 布局及单 rank 异常退出不死锁。
+- [ ] **自定义算子与并行检查。** 新增或移除 `autograd.Function`、后端和注册时，核对严格 SPMD 下实际调用的类、规则和输出标注。分别查局部与全局检查，已注册也要追分片推导是否重放、后端是否接受 meta 输入。对照 eager、图模式及正反向契约。TP 投影分别追列并行、行并行及归约前的输出。假设首处推导已通过，继续用该布局检查包装器中的转换、逐元素运算直到归约。即使 dtype 未变，也要核实检查器是否允许该操作作用于 Partial。
+- [ ] **DTensor 分片、并行组合与异常一致。** 核对 TP/CP/EP/PP/HSDP 角落组合：mesh 维数或轴序写死、PP 某 stage 无目标层、`EP=1` 与 `TP>1`、FSDP/HSDP 与梯度累积及重算交互；forward 新增 `.to_local()` / `DTensor.from_local` / `local_map` 时的输入输出与梯度 placement；显式 FP32/autocast 实际执行与累加 dtype 降级；TP>1 时按实际归一化范围和梯度归约方式推导复制模块的辅助损失缩放，防止重复除以 `tp_size` 或漏除；跳步时的计数一致性、单 rank 异常时的退出与死锁风险。
+- [ ] **图改写是否实际触发。** 对照真实配方的图和匹配条件，查命中次数、布局以及首个依赖该布局的消费者。例如转置改变 stride，继续追到连续化、view 或归约。区分未匹配、差异已被消除和真实错误。单个配方未命中也不能排除公开 pass 的其他用法。
+- [ ] **状态恢复。** 权重映射按实际分片查保存与加载。承诺续训时再对照优化器、随机状态、数据进度和恢复后的下一步。
 
 ### 4. 性能
 
 - [ ] **热路径零隐式同步与平方级临时张量。** 沿热路径排查 `.item()`/`.tolist()`/`.cpu()` 同步；各层不变的 CP/mask 元数据上移至批级 `prepare_*_metadata`；将随序列长度平方增长的广播布尔张量改为 `scatter_`；已知输出行数显式传入（如 `repeat_interleave` 传 `output_size`）以避免退化为动态形状；循环内逐张量 collective 查可否分桶；删多余 `flatten/reshape` 并区分新增开销与既有调用范围扩大。
-- [ ] **收益归因与实测显著性。** 确认真实配方命中快路径，整网加速须同基线同配置端到端 A/B；局部开销若整网实测影响可忽略（如 <1%），降级或撤回。
+- [ ] **收益归因与实测显著性。** 确认真实配方命中快路径。宣称整网收益需有关键路径证据和同基线同配置端到端 A/B，按测量波动与约定目标判断。
 
 ### 5. 测试、CI 清单与代码风格
 
-- [ ] **测试做减法并识别假单测。** 主动建议删除只测 recipe 配置字段、与上游逐字节一致、或只测第三方依赖库内部行为的冗余单测（点名保留的等效覆盖）。识别只查 key 存在、mock 后只测属性非空、名为 BF16 实际跑 FP32 等假单测；核心数值或 batch-invariance 用例被删时向作者确认误差与根因。
-- [ ] **CI 清单、制品真身与目录闭环。** 按 `tests/README.md` 核对双路径位置与完整 node ID 是否进入 `ci/testlists/cpu.txt` 或 `a2-*card.txt`；改 CI 脚本核对 `"$@"` 透传与预装环境假定；核对 CI 与实测实际安装的 wheel、CANN 制品或依赖 commit 是否真包含声称的修复提交与匹配函数签名，同名同版本号也需确认来源。
+- [ ] **测试做减法。** 旧用例扩到多种后端、精度或配方时，逐断言查新参数能独立抓住哪种回归。成功和报错路径分开查。公共校验只留一个代表，各入口的传参或特有行为可并入各自现有用例。删纯字段断言、上游副本或第三方内部测试前，点名剩余的等效覆盖或说明没有本仓行为。
+- [ ] **识别假单测。** 保留能发现装配、默认值、形状或依赖回归的测试。测试替身失败要单独核对生产对象。识别只查 key 存在、mock 后只测属性非空、名为 BF16 实际跑 FP32 等假单测。核心数值或 batch-invariance 用例被删时向作者确认误差与根因。
+- [ ] **反例能否抓住目标错误。** 梯度只查有限值时试全零，按同一上游梯度逐项对参考。异常用例一次只破坏一个条件，核对异常来源。改训练路径时检查真实优化器首步更新，区分单算子误差、整网 loss 和参数更新方向。
+- [ ] **CI 收集与实际制品。** 按受审脚本区分清单和自动收集。采用两套目录时，`tests/torchtitan/` 覆盖上游后去掉路径里的 `torchtitan/`，查清单是否按文件或 node ID 命中。`tests/torchtitan-ascend/unit_tests/{cpu,gpu}/` 下匹配的 `test_*.py` 自动收集，CPU 带 `--noconftest`，无需重复登记。旧版按实际脚本查。从文档指定的工作目录按实际安装方式解析相对路径和默认数据，确认 wheel 包含所需资产。查 CI 实际拉取的镜像是否包含本次 Dockerfile 改动。核对 `"$@"` 透传、收集、执行和 skip，查实际 wheel、CANN 制品与依赖 commit 的来源、修复和函数签名。
 - [ ] **可见性、命名与文档同步。** 跨模块调用的函数去掉前导下划线或上移公共模块；新增张量逻辑维度后缀与 ASCII 代码注释遵守 `AGENTS.md`；同步模型索引表与 `patches/README.md`。

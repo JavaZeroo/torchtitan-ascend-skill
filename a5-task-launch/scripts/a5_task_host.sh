@@ -180,7 +180,7 @@ case "$action" in
         for path in /mnt/weight /etc/ascend_install.info /usr/local/Ascend/driver /usr/local/dcmi; do
             if [[ -e $path ]]; then options+=(-v "$path:$path:ro"); fi
         done
-        inside=/data/ljb/projects/torchtitan-ascend-dev
+        inside=/data/l00913161/projects/torchtitan-ascend-dev
         smi=$(readlink -f "$(command -v npu-smi)")
         docker run --detach --name "$name" --init --network host --privileged --shm-size 8g \
             --label "$label" --label "ljb.a5.cards=$requested" --label "ljb.a5.port=$port" \

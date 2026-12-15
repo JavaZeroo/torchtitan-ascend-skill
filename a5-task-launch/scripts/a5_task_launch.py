@@ -479,7 +479,7 @@ def parser():
     new.add_argument("--titan", default="torchtitan")
     new.add_argument("--ascend", default="torchtitan-ascend")
     new.add_argument("--host", action="append", choices=enabled_hosts(read(SCRIPTS / "a5_task_hosts.json")))
-    new.add_argument("--host-workspace", default="/mnt/share/ljb/projects/torchtitan-ascend-dev")
+    new.add_argument("--host-workspace", default="/mnt/share/l00913161/projects/torchtitan-ascend-dev")
     new.add_argument("--ssh-config", type=Path)
     new.add_argument("--port", type=int, default=0, help="optional host rendezvous port")
     new.add_argument("--wait-seconds", type=int, default=3600)

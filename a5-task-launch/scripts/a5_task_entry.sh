@@ -2,6 +2,10 @@
 set -eo pipefail
 
 workspace=$PWD
+# Single-workspace mounts do not include the shared volume's compatibility link.
+if [[ $workspace == /data/l00913161/* && ! -e /data/ljb && ! -L /data/ljb ]]; then
+    ln -s l00913161 /data/ljb
+fi
 export A5_TASK_DIR="$workspace/artifacts/a5-tasks/$1"
 attempt="$A5_TASK_DIR/$2"
 set --

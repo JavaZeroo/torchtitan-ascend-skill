@@ -20,9 +20,10 @@ class CoverageTests(unittest.TestCase):
             "other.py": "import cann_ops_transformer_stub",
         }
         report = self.scan({}, head)
-        self.assertIn("mhc_pre.py:2  #428 模块作用域", report)
-        self.assertIn("swa.py:2  #428 函数 _get_ops", report)
-        self.assertIn("test_mhc.py:1  #428 模块作用域", report)
+        self.assertIn("mhc_pre.py:2  模块作用域", report)
+        self.assertIn("swa.py:2  函数 _get_ops", report)
+        self.assertIn("test_mhc.py:1  模块作用域", report)
+        self.assertIn("收集测试或生成配方时是否提前加载可选算子", report)
         self.assertNotIn("other.py", report)
         self.assertEqual(self.scan(head, head), "")
 
@@ -30,7 +31,7 @@ class CoverageTests(unittest.TestCase):
         line = "from cann_ops_transformer import ops"
         base = {"ops.py": "def build():\n    " + line}
         head = {"ops.py": line + "\ndef build(): pass"}
-        self.assertIn("#428 模块作用域", self.scan(base, head))
+        self.assertIn("模块作用域", self.scan(base, head))
 
     def test_parent_method_in_unchanged_module(self):
         base = {"torchtitan_ascend/common.py": "class Shared:\n    def project(self): pass\n"}

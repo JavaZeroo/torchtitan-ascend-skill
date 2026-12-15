@@ -102,8 +102,8 @@ def coverage(base, head):
         changed = set(changed_lines(old, source)) if old != source else set()
         if old != source:
             for line, scope in cann_loads(tree):
-                checks.append((path, line, f"#428 {scope} 加载 cann_ops_transformer，"
-                               "反查收集、配方、构造及首次调用", None))
+                checks.append((path, line, f"{scope} 引用 cann_ops_transformer，"
+                               "检查收集测试或生成配方时是否提前加载可选算子", None))
         for name, cls in classes(tree.body):
             bases = [ast.unparse(b) for b in cls.bases]
             touched = changed and any(n in changed for n in range(cls.lineno, cls.end_lineno + 1))

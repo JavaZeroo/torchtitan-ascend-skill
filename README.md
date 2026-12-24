@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `pr-review` | `pr-review/` | 评审或复审 TorchTitan-Ascend 的 GitCode PR、本地分支和 RFC，查询 GitCode Actions 日志证据并起草行级检视意见 |
 | `gitcode-mr` | `gitcode-mr/` | 准备、更新或检查 TorchTitan-Ascend 的 GitCode MR，处理合入冲突、回填验证证据、触发或跟进 `compile` |
-| `a5-task-launch` | [a5-task-launch/](a5-task-launch/SKILL.md) | 通过星港发布和跟踪所有 A5 NPU 任务，支持命令、Git 检出与自备脚本 |
+| `a5-task-launch` | [a5-task-launch/](a5-task-launch/SKILL.md) | 通过星港查询节点镜像、发布和跟踪所有 A5 NPU 任务，支持命令、Git 检出与自备脚本 |
 | `precision-alignment` | `precision-alignment/` | 对齐算子或训练数值，包括改动前后和 GPU/NPU 对照，定位首个输出、梯度或 loss 差异 |
 | `npu-ab-run` | `npu-ab-run/` | 设计和测量 A5 训练性能与显存 A/B，并核算整网 MFU |
 | `npu-profiling` | `npu-profiling/` | 分析 Ascend profiler 导出或 msprof DB，定位慢步、等待和跨 rank 偏差 |
@@ -26,7 +26,7 @@
 
 > 纯 CPU 任务在本地完成。所有需要 NPU 的任务必须通过星港提交，遵循 `.agents/skills/a5-task-launch/SKILL.md`。禁止自行 SSH 探卡或启动任务，不手动起容器。无权限或任务不受支持时报告具体原因。
 
-使用前完成[本机配置](a5-task-launch/references/images.md#配置文件)，在工作区根目录执行 `python3 -B .agents/skills/a5-task-launch/scripts/a5_job.py resources`。入口地址和令牌由本机提供。
+使用前完成[本机配置](a5-task-launch/references/images.md#配置文件)。在工作区根目录执行 `python3 -B .agents/skills/a5-task-launch/scripts/a5_job.py resources` 查看容量与各节点默认镜像，换用 `images` 可查本地镜像清单。日常开发省略镜像参数，由星港按空闲资源选机。
 
 ## 单元测试
 

@@ -92,11 +92,41 @@ class JobClientTests(unittest.TestCase):
         self.assertNotIn("image_node", spec)
         self.assertNotIn("timeout_s", spec)
 
-    def test_resources_and_default_image_stay_separate_from_explicit_image(self):
-        default = dict(image="local:build", image_node="lab-01", entrypoint=["bash", "/opt/init.sh"])
-        self.config.write_text(json.dumps(self.cfg | {"default_image": default}))
-        self.responses((200, {"nodes": []}))
-        self.assertEqual(self.invoke(["resources"]), {"nodes": [], "default_image": default})
+    def test_list_node_images_uses_authenticated_search_and_preserves_partial_results(self):
+        nodes = [{"name": "n1", "images": [{"tags": ["test:v1"], "is_default": True}]},
+                 {"name": "n2", "error": "image inventory unavailable", "images": []}]
+        self.responses((200, {"nodes": nodes}), (200, {"nodes": nodes[:1]}))
+        self.assertEqual(self.invoke(["images"]), {"nodes": nodes})
+        self.assertEqual(self.transport.request.call_args.args[:2], ("GET", "/v1/images"))
+        result = self.invoke(["images", "--node", "n1", "--search", "reg:12/test:v1&extra"])
+        self.assertEqual(result["nodes"], nodes[:1])
+        self.assertEqual(self.transport.request.call_args.args[:2],
+                         ("GET", "/v1/images?node=n1&q=reg%3A12%2Ftest%3Av1%26extra"))
+        self.assertEqual(self.transport.request.call_args.args[3]["Authorization"], "Bearer mock-test-token")
+
+    def test_source_without_image_leaves_both_choices_to_starport(self):
+        self.responses((200, {"status": "ok"}), (404, {"error": "job not found"}), (200, {"job_id": "job"}))
+        args = self.args[:-2]
+        self.invoke(args)
+        spec = json.loads(self.transport.request.call_args.args[2])
+        self.assertNotIn("image", spec)
+        self.assertNotIn("image_node", spec)
+        self.assertIn("requires --image", self.invoke([*args, "--image-node", "n1"], failure=True)["error"])
+        self.assertIn("empty --image", self.invoke([*args, "--image", ""], failure=True)["error"])
+        self.assertEqual(self.transport.request.call_count, 3)
+
+    def test_client_rejects_node_defaults_and_invalid_entrypoint(self):
+        for invalid in ({"default_image": {"image": "local:dev"}}, {"default_entrypoint": "bash"},
+                        {"default_entrypoint": ["bash", ""]}):
+            self.config.write_text(json.dumps(self.cfg | invalid))
+            self.assertIn("default", self.invoke(["health"], failure=True)["error"])
+        self.connection.assert_not_called()
+
+    def test_resources_and_default_entrypoint_stay_separate_from_explicit_image(self):
+        self.config.write_text(json.dumps(self.cfg | {"default_entrypoint": ["bash", "/opt/init.sh"]}))
+        data = {"nodes": [{"name": "lab-01", "default_image": "sha256:" + "a" * 64}]}
+        self.responses((200, data))
+        self.assertEqual(self.invoke(["resources"]), data)
         self.assertEqual(self.transport.request.call_args.args[:2], ("GET", "/v1/resources"))
         for options, automatic in (([], True), (["--image", "registry.example/test:v1"], False)):
             self.responses((200, {"status": "ok"}), (404, {"error": "job not found"}), (200, {"job_id": "abc"}))
@@ -106,8 +136,11 @@ class JobClientTests(unittest.TestCase):
             spec = json.loads(self.transport.request.call_args.args[2])
             run = (self.inputs / data["snapshot"].split("/")[-1] / "run.sh").read_text()
             self.assertEqual(spec["owner"], "team")
-            self.assertEqual(spec["image"], default["image"] if automatic else options[-1])
-            self.assertEqual(spec.get("image_node"), "lab-01" if automatic else None)
+            if automatic:
+                self.assertNotIn("image", spec)
+            else:
+                self.assertEqual(spec["image"], options[-1])
+            self.assertNotIn("image_node", spec)
             self.assertEqual("/opt/init.sh" in run, automatic)
             self.assertIn("/output/task.log", run)
             self.assertIn("cd /inputs/code", run)

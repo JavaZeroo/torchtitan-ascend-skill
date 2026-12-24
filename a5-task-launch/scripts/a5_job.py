@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 
 CONFIG = Path("/opt/ljb-services/private/a5-scheduler.json")
@@ -45,11 +45,9 @@ def load_config():
             or endpoint.path not in ("", "/") or endpoint.query or endpoint.fragment):
         raise ValueError("expected a Starport HTTPS origin")
     cfg["url"] = cfg["url"].rstrip("/")
-    default = cfg.get("default_image", {})
-    if (not isinstance(default, dict) or set(default) - {"image", "image_node", "entrypoint"}
-            or default and (not isinstance(default.get("image"), str) or not default["image"])):
-        raise ValueError("invalid default_image")
-    entry = default.get("entrypoint", [])
+    if "default_image" in cfg:
+        raise ValueError("configure default_image on Starport and only default_entrypoint here")
+    entry = cfg.get("default_entrypoint", [])
     if not isinstance(entry, list) or not all(isinstance(v, str) and v for v in entry):
         raise ValueError("invalid default entrypoint")
     return cfg
@@ -217,23 +215,23 @@ def submit(cfg, args):
     owner = identifier(owner)
     if args.image is None and args.image_node is not None:
         raise ValueError("--image-node requires --image")
-    default = cfg.get("default_image", {}) if args.image is None else {}
-    image = default.get("image") if args.image is None else args.image
-    node = args.image_node or default.get("image_node")
-    if not image:
-        raise ValueError("supply --image or configure default_image")
+    if args.image == "":
+        raise ValueError("empty --image")
     if request(cfg, "health").get("status") != "ok":
         raise ValueError("scheduler health check failed")
     existing = request(cfg, "requests/" + args.request_id, allow_missing=True)
     root = Path(cfg["input_root"]) if existing is None else None
-    key = publish(args, root, default.get("entrypoint", []))
+    entrypoint = cfg.get("default_entrypoint", []) if args.image is None else []
+    key = publish(args, root, entrypoint)
     spec = {
-        "request_id": args.request_id, "owner": owner, "image": image,
+        "request_id": args.request_id, "owner": owner,
         "cards": args.cards, "command": ["/bin/bash", "/inputs/code/run.sh"],
         "inputs": {"code": key}, "output": "agent/" + args.request_id,
     }
-    if node:
-        spec["image_node"] = identifier(node)
+    if args.image is not None:
+        spec["image"] = args.image
+    if args.image_node is not None:
+        spec["image_node"] = args.image_node
     if args.timeout_s is not None:
         spec["timeout_s"] = args.timeout_s
     if existing is not None:
@@ -257,6 +255,9 @@ def parse_args(argv):
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("health")
     actions.add_parser("resources")
+    images = actions.add_parser("images", help="list local Docker images on Starport nodes")
+    images.add_argument("--node", type=identifier, help="limit inventory to one node")
+    images.add_argument("--search", help="match a tag, digest or image ID substring")
     actions.add_parser("jobs")
     actions.add_parser("request").add_argument("request_id", type=identifier)
     for action in ("status", "cancel", "wait"):
@@ -266,7 +267,7 @@ def parse_args(argv):
     job.add_argument("--owner", type=identifier, help="defaults to the configured owner")
     job.add_argument("--source", type=Path, help="prepared directory containing run.sh")
     job.add_argument("--repo", type=Path, action="append", default=[], help="include tracked worktree files for a command")
-    job.add_argument("--image", help="registry image, or local image with --image-node")
+    job.add_argument("--image", help="omit for automatic node and image selection, or supply a registry or local image")
     job.add_argument("--image-node", type=identifier, help="scheduler node name for local images")
     job.add_argument("--cards", type=int, choices=range(1, 9), required=True)
     job.add_argument("--timeout-s", type=int)
@@ -290,6 +291,10 @@ def parse_args(argv):
 def run(cfg, args):
     if args.action == "submit":
         result = submit(cfg, args)
+    elif args.action == "images":
+        filters = {"node": args.node, "q": args.search}
+        query = urlencode({k: v for k, v in filters.items() if v is not None})
+        return request(cfg, "images" + ("?" + query if query else ""))
     elif args.action == "request":
         result = request(cfg, "requests/" + args.request_id)
     elif args.action in ("status", "wait"):
@@ -298,9 +303,6 @@ def run(cfg, args):
         result = request(cfg, "jobs/" + args.job_id + "/cancel", {})
     else:
         result = request(cfg, args.action)
-    if args.action == "resources":
-        result["default_image"] = cfg.get("default_image")
-        return result
     if args.wait:
         job_id = result["job_id"]
         last = None

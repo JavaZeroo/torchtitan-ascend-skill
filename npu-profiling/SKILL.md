@@ -13,7 +13,7 @@ description: 分析 Ascend profiler 导出或 msprof DB，定位慢步、等待�
 python3 .agents/skills/npu-profiling/scripts/profile_summary.py "$RUN" --top 10
 ```
 
-- 核对采集元数据 `profiler_info*.json` 中的 `with_stack`、`with_modules`、`record_shapes`、`profile_memory` 和 schedule。定位 Python 调用链时开栈做短采集，在目标 rank 和 step 的导出中验证调用点。原始采集缺少所需栈或 shape 时重采。需上卡重采时使用 [A5 任务启动技能](../a5-task-launch/SKILL.md)。正式步时另跑。
+- 核对采集元数据 `profiler_info*.json` 中的 `with_stack`、`with_modules`、`record_shapes`、`profile_memory` 和 schedule。定位 Python 调用链时开栈做短采集，在目标 rank 和 step 的导出中验证调用点。原始采集缺少所需栈或 shape 时重采。需上卡重采时使用 [星港 NPU 任务技能](../a5-task-launch/SKILL.md)。正式步时另跑。
 - 将含 `PROF_*/` 和采集元数据的目录复制到自有目录，再用匹配版本的 `torch_npu.profiler.analyse` 导出，按已安装版本核对 `export_type`。摘要脚本用 `--no-db` 跳过 SQLite 查询，用 `--json <文件>` 将输出写到自有目录。
 - 摘要目前只装载 `profiler_info_0.json` 和带后缀的 `ascend_pytorch_profiler_*.db`。其他 rank 或无后缀采集直接核对元数据及对应 DB，按启动记录对应进程、rank 和 device。
 - 对比前锁定版本、拓扑和实际 step，核对训练步号与导出 `Step` 的映射。摘要的阶段表可能取最长 step，算子累计与 DB 统计可能覆盖整次采集。做定量归因前，把各表切到同一窗口。

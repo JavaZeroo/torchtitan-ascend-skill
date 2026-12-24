@@ -7,7 +7,7 @@ description: 设计和测量 A5 训练性能与显存 A/B，并核算整网 MFU�
 
 按目标检出的 `AGENTS.md`「性能测试」与 `docs/maintenance.md`「对照与结论」确定验收范围。
 
-需上卡时使用 [A5 任务启动技能](../a5-task-launch/SKILL.md)，整组复用同一环境锁，每轮各存原始指标与日志。
+需上卡时使用 [星港 NPU 任务技能](../a5-task-launch/SKILL.md)，整组复用同一环境锁，每轮各存原始指标与日志。
 
 ## 对照与有效窗口
 

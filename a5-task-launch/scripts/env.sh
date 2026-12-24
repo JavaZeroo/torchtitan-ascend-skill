@@ -5,7 +5,6 @@
 #   source .agents/skills/a5-task-launch/scripts/env.sh                 # 装载环境并打印自检信息
 #   source .agents/skills/a5-task-launch/scripts/env.sh --quiet         # 只装载不打印
 #   bash .agents/skills/a5-task-launch/scripts/env.sh                   # 只打印（子进程内装载，本 shell 不受影响）
-#   bash .agents/skills/a5-task-launch/scripts/env.sh --npu-status      # 仅查询，输出空闲数/总数
 #   AGENT_PY=/opt/venv/bin/python bash .agents/skills/a5-task-launch/scripts/env.sh --versions  # 记录任务容器版本
 #
 # 可覆盖变量（导出后生效）：
@@ -28,30 +27,6 @@ _agent_env_root() {
   local dir
   dir="$(cd -- "$(dirname -- "$src")" >/dev/null 2>&1 && pwd -P)" || return 1
   ( cd -- "$dir/../../../.." >/dev/null 2>&1 && pwd -P )
-}
-
-_agent_env_npu_idle() {
-  if ! command -v npu-smi >/dev/null 2>&1; then
-    printf '[env.sh] npu-smi 不可用\n' >&2
-    return 1
-  fi
-  local report
-  report="$(npu-smi info)" || return 1
-  awk -F'|' '
-    NF>=5 {
-      a=$2; b=$3; gsub(/[ \t]/,"",a); gsub(/[ \t]/,"",b);
-      if (a ~ /^[0-9]+$/ && b ~ /Ascend/) device[a]=1;
-      if ($0 ~ /Process id/ || $0 ~ /No running processes found/) process_table=1;
-      if (a ~ /^[0-9]+$/ && b ~ /^[0-9]+$/) busy[a]=1;
-    }
-    END {
-      if (!process_table || length(device) == 0) exit 1;
-      for (a in device) if (!(a in busy)) idle++;
-      printf "%d/%d\n", idle, length(device);
-    }' <<< "$report" || {
-      printf '[env.sh] 无法解析 NPU 设备或进程表\n' >&2
-      return 1
-    }
 }
 
 _agent_env_versions() {
@@ -92,12 +67,11 @@ PY
 }
 
 _agent_env_main() {
-  local quiet=0 npu_status=0 versions=0
+  local quiet=0 versions=0
   local arg
   for arg in "$@"; do
     case "$arg" in
       -q|--quiet) quiet=1 ;;
-      --npu-status) npu_status=1 ;;
       --versions) versions=1 ;;
       -h|--help)
         sed -n '2,/^# 事实来源/p' "${BASH_SOURCE[0]:-$0}" | sed '$d; s/^# \{0,1\}//'
@@ -105,10 +79,6 @@ _agent_env_main() {
       *) printf '[env.sh] 未知参数: %s\n' "$arg" >&2 ;;
     esac
   done
-  if [ "$npu_status" = "1" ]; then
-    _agent_env_npu_idle
-    return $?
-  fi
   if [ "$versions" = "1" ]; then
     _agent_env_versions
     return $?
@@ -202,7 +172,7 @@ _agent_env_main() {
   fi
   local container=no
   [ -e /.dockerenv ] && container=yes
-  local head='-' titan_head='-' idle
+  local head='-' titan_head='-'
   if command -v git >/dev/null 2>&1; then
     if [ -e "$AGENT_REPO_ASCEND/.git" ]; then
       head="$(git -C "$AGENT_REPO_ASCEND" rev-parse --short HEAD 2>/dev/null)" || head='-'
@@ -211,7 +181,6 @@ _agent_env_main() {
       titan_head="$(git -C "$AGENT_REPO_TITAN" rev-parse --short HEAD 2>/dev/null)" || titan_head='-'
     fi
   fi
-  idle="$(_agent_env_npu_idle 2>/dev/null)" || idle='未知'
 
   printf '[A5 env]\n'
   printf '  host=%s container=%s workspace=%s\n' "$(hostname 2>/dev/null)" "$container" "$root"
@@ -220,7 +189,6 @@ _agent_env_main() {
   printf '  python=%s (%s)\n' "$py" "$pyver"
   printf '  torchtitan-ascend HEAD=%s\n' "$head"
   printf '  torchtitan HEAD=%s\n' "$titan_head"
-  printf '  NPU 空闲卡=%s  ASCEND_RT_VISIBLE_DEVICES=%s\n' "$idle" "${ASCEND_RT_VISIBLE_DEVICES:-<未设置，全部可见>}"
   return 0
 }
 

@@ -44,7 +44,7 @@ def _anchor(root):
         start = pos.get(f"start_{side}_line") or pos.get(f"{side}_line")
         end = pos.get(f"end_{side}_line")
         if start or end:
-            lines = f"{start}-{end}" if start and end and start != end else str(start or end)
+            lines = f"{start}-{end}" if start and end else str(start or end)
             parts.append(f"{label} {path + ':' if path else ''}{lines}")
         elif path:
             parts.append(f"{label} {path}")

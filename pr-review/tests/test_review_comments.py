@@ -48,3 +48,19 @@ class ReviewCommentsTest(unittest.TestCase):
         self.assertNotIn("#1", view)
         self.assertNotIn("#4", view)
         self.assertIn(self.notice, render_comments(comments, thread="1"))
+
+    def test_comment_ranges_preserve_both_sides_and_incomplete_positions(self):
+        comment = {
+            "id": 11, "body": "核对调用方。",
+            "diff_position": {
+                "old_path": "src/old.py", "start_old_line": 38, "end_old_line": 40,
+                "new_path": "src/new.py", "start_new_line": 42, "end_new_line": 42,
+            },
+        }
+        for thread in (None, "11"):
+            view = render_comments([comment], thread=thread)
+            self.assertIn("旧侧 src/old.py:38-40 新侧 src/new.py:42-42", view)
+        comment["diff_position"] = {"start_new_line": 113, "end_new_line": 113}
+        self.assertIn("新侧 113-113", render_comments([comment]))
+        comment["diff_position"] = {"new_line": 113}
+        self.assertIn("新侧 113\n", render_comments([comment]))

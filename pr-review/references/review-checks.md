@@ -28,6 +28,8 @@
 
 ### 1. 架构归属与组件复用
 
+- [ ] **查在途改动。** 新增补丁或公共组件时，按功能名、关键符号和主要文件名搜索上游在审 PR。对候选和后续替代方案核实 diff 与合入状态。对照锁定版，说明哪些可复用、本地还缺什么、何时能删。在途方案不能当作已可用的接口。记下检索词和命中项，区分未命中与无法查询。
+- [ ] **从基类反查子类。** 新增基类成员或共享配置时，逐个核对直接和间接子类的语义与消费者。只有部分子类才有的概念放到对应分支。默认 `None` 或 `False` 不能证明通用。组件不替使用它的模型决定数据需求。
 - [ ] **消掉全局 `@patch` 与自定义 `Trainer`。** 优先使用上游公开扩展点（如 `PASS_PIPELINE_REGISTRY`、`MEMORY_POLICY_REGISTRY`、`dist_moe_runtime`、`ActivationRematConfig`、optimizer step hook）或归属 `torch_npu`/算子库修复，避免复制独立 `Trainer` 或用 monkey patch 接管全局行为。改写 `sys.modules` 等全局符号无论写在哪里均按运行时补丁严审；临时改写注意 `finally` 恢复前的并发与跨模型影响，`deferred` patch 分别核对注册、安装、触发是否波及普通配方。若锁定版与上游新基线均无接口，核实隔离范围并登记 `patches/README.md`。
 - [ ] **复用上游与 `overrides/common/` 既有实现。** Norm、SwiGLU、上游 `DenseFeedForward`、RoPE、`_SparseFlashAttention`、`lig_kl` 等不按模型复制；Eager 与 Graph 算子不维护两套 autograd 副本，优先同算子原处加 `register_fake` 或基类抽小钩子方法。
 - [ ] **对照新增子类和封装。** 两套路径并存时，分别找依赖其差异的调用方。没有找到时说明能否合并、需要哪项对照才能决定。每处覆写沿 `super()` 和委托调用追到实际处理处。对新增校验，用同一反例核对父类是否已在使用前拒绝，确认能否删掉重复检查。带着实际输入、布局和开关核对返回值、精度、梯度和重算。

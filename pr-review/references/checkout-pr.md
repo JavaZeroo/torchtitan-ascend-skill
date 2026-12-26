@@ -59,7 +59,9 @@ python3 scripts/review_coverage.py "$base_dir" "$head_dir"
 
 ## 复审范围
 
-有上轮快照时用 `python3 "$pr_cli" --refresh "$snapshot"`（两端提交变化时加 `--local "$source_repo"`），或用[本地 Git 范围脚本](../scripts/review_git.py)的 `--previous-head` 和 `--previous-base`。按以下三步核对变化：
+复审以**上次完整评审**的 base、head 和讨论为起点。查状态、单点答疑和局部评审不更新这个起点，也不能据此批准整个 PR。覆盖此后全部新增和改写的提交，包括作者采纳的评审建议。无法确认上次完整范围时重审当前完整 diff。
+
+有完整评审快照时运行 `python3 "$pr_cli" --refresh "$snapshot" --local "$source_repo"`，只查讨论可省略 `--local`。也可把上次完整评审的提交传给[本地脚本](../scripts/review_git.py)的 `--previous-head` 和 `--previous-base`。
 
 1. **刷新讨论与版本。** 即使 head 相同，也逐条展开新增或有变化的嵌套 `reply[]`；base 变化或历史重写时比较两轮各自相对 merge-base 的 diff，旧版本无法还原时重审完整 diff 并记入评审对象。
 2. **核对代码与验收证据本身。** 作者回复“已处理”或贴截图/日志时，逐项核对当前 head 源码、`ci/testlists/` 以及截图末行的完整配方名、并行组合与完成步数。

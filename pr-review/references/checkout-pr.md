@@ -69,4 +69,6 @@ python3 scripts/review_coverage.py "$base_dir" "$head_dir"
 
 ## 交付前确认快照
 
+即使 head 和共同基线未变，目标分支推进时也检查两轮 base 之间的依赖、接口与路径交集。存在交叠时可用 `git merge-tree --write-tree <base> <head>` 核实实际冲突。区分原评审时的结论与当前可合入性，旧选区和验证结果只沿用仍适用的部分。
+
 完整在线评审交付前用 `--refresh` 复核代码和讨论，展开影响结论的新回复或截断内容。任一端更新时重算 merge-base、范围、行号与证据适用性。前置 PR 已合入时，区分单独 head、当前目标分支与实际合并结果。只问版本用 `--refs`。
